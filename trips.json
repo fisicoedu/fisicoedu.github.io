@@ -429,7 +429,7 @@
           "to": "Aracaju-SE"
         }
       ],
-      "_ui_prefix": "[PRÓXIMA]"
+      "_ui_prefix": ""
     },
     {
       "id": "2026-11-29",
@@ -490,14 +490,16 @@
       "_ui_prefix": ""
     },
     {
-      "id": "2026-12-06",
-      "date": "2026-12-06",
+      "id": "2026-12-07",
+      "date": "2026-12-07",
       "direction": "ida",
       "title": "Aju → Cedro",
       "capacity": 3,
       "stops": [
         "Aracaju-SE",
         "Floresta-PE",
+        "Cabrobó-PE",
+        "Salgueiro-PE",
         "Cedro-CE"
       ],
       "bookings": [
@@ -505,9 +507,20 @@
           "name": "Joelma",
           "from": "Aracaju-SE",
           "to": "Floresta-PE"
+        },
+        {
+          "name": "Waldir Lucas",
+          "from": "Aracaju-SE",
+          "to": "Cabrobó-PE",
+          "seats": 2
+        },
+        {
+          "name": "Maykon",
+          "from": "Salgueiro-PE",
+          "to": "Cedro-CE"
         }
       ],
-      "_ui_prefix": ""
+      "_ui_prefix": "[PRÓXIMA]"
     },
     {
       "id": "2026-12-10",
@@ -517,13 +530,19 @@
       "capacity": 3,
       "stops": [
         "Cedro-CE",
-        "Paulo Afonso-BA",
+        "Belém de São Francisco-PE",
+        "Petrolândia-PE",
         "Aracaju-SE"
       ],
       "bookings": [
         {
-          "name": "Alan",
-          "from": "Paulo Afonso-BA",
+          "name": "Júnior",
+          "from": "Belém de São Francisco-PE",
+          "to": "Aracaju-SE"
+        },
+        {
+          "name": "Mayra (enc)",
+          "from": "Petrolândia-PE",
           "to": "Aracaju-SE"
         }
       ],
@@ -537,9 +556,16 @@
       "capacity": 3,
       "stops": [
         "Aracaju-SE",
+        "Belém de São Francisco-PE",
         "Cedro-CE"
       ],
-      "bookings": [],
+      "bookings": [
+        {
+          "name": "Júnior",
+          "from": "Aracaju-SE",
+          "to": "Belém de São Francisco-PE"
+        }
+      ],
       "_ui_prefix": ""
     },
     {
@@ -550,15 +576,25 @@
       "capacity": 3,
       "stops": [
         "Cedro-CE",
-        "Milagres-CE",
+        "Salgueiro-PE",
+        "Floresta-PE",
         "Aracaju-SE"
       ],
       "bookings": [
         {
-          "name": "Melissa",
-          "from": "Milagres-CE",
-          "to": "Aracaju-SE",
-          "seats": 3
+          "name": "Suzi",
+          "from": "Salgueiro-PE",
+          "to": "Aracaju-SE"
+        },
+        {
+          "name": "Saulo",
+          "from": "Floresta-PE",
+          "to": "Aracaju-SE"
+        },
+        {
+          "name": "Emily",
+          "from": "Floresta-PE",
+          "to": "Aracaju-SE"
         }
       ],
       "_ui_prefix": ""
