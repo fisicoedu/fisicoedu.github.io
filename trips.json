@@ -518,6 +518,11 @@
           "name": "Maykon",
           "from": "Salgueiro-PE",
           "to": "Cedro-CE"
+        },
+        {
+          "name": "Denilson (enc)",
+          "from": "Aracaju-SE",
+          "to": "Salgueiro-PE"
         }
       ],
       "_ui_prefix": "[PRÓXIMA]"
