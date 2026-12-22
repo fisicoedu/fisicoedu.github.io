@@ -100,8 +100,10 @@ textarea{min-height:240px;resize:vertical}#cConteudo{min-height:90px}
    Tudo fica só neste aparelho, em localStorage.
    turma:   {id,nome,curso,tipo:'semestral'|'anual',periodo,aulas,exemplo?,alunos:[{id,nome,matricula?,ativo}]}
    chamada: {id,turma,data:'AAAA-MM-DD',aulas,conteudo?,fim,pos,marcas:{idAluno:'P'|'F'|n}}
+   Cada registro leva 'mod' (quando mudou, em ms) e as exclusões ficam em D.apagados {id:quando};
+   é isso que permite juntar cópias sem que uma antiga passe por cima do que é mais novo.
             'F' = faltou a todas as aulas do dia; n = faltou a n aulas.              */
-const CHAVE='painel-professor:dados', CHAVE_UI='painel-professor:tela';
+const CHAVE='painel-professor:dados', CHAVE_UI='painel-professor:tela', CHAVE_COPIA='painel-professor:copia';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -138,18 +140,65 @@ const valido=d=>d&&d.v===1&&Array.isArray(d.turmas)&&Array.isArray(d.chamadas)
 
 let D,ui={tela:'inicio'},travado=false;
 function alerta(m){$('#erro').textContent=m;$('#erro').hidden=!m}
+// Compara com o que estava salvo e carimba só o que mudou. 'pos' é só a posição na tela, não conta.
+let vistos=new Map();
+const registros=()=>[...D.turmas,...D.chamadas];
+const forma=x=>JSON.stringify(x,(k,v)=>k==='mod'||k==='pos'?undefined:v);
+const memorizar=()=>{vistos=new Map(registros().map(x=>[x.id,forma(x)]))};
+function carimbar(){
+  const t=Date.now(),antes=new Set(vistos.keys());
+  for(const x of registros()){antes.delete(x.id);if(vistos.get(x.id)!==forma(x))x.mod=t}
+  D.apagados=D.apagados||{};for(const i of antes)D.apagados[i]=t;
+  memorizar();
+}
 function salvar(){
   if(travado)return false;
+  carimbar();
   try{const s=JSON.stringify(D);localStorage.setItem(CHAVE,s);if(localStorage.getItem(CHAVE)!==s)throw 0;alerta('');return true}
   catch(e){alerta('Não consegui salvar neste aparelho. Copie o resumo antes de fechar.');return false}
 }
 function salvarUI(){try{localStorage.setItem(CHAVE_UI,JSON.stringify(ui))}catch(e){}}
 function carregar(){
   let s=null;try{s=localStorage.getItem(CHAVE)}catch(e){}
-  if(s){try{const d=JSON.parse(s);if(valido(d)){D=d;return}}catch(e){}
+  if(s){try{const d=JSON.parse(s);if(valido(d)){D=d;memorizar();return}}catch(e){}
     // nunca gravar por cima de dados que não consegui ler
     travado=true;D={v:1,turmas:[],chamadas:[]};alerta('Os dados salvos não puderam ser lidos. Nada foi apagado; restaure uma cópia para continuar.');return}
-  D=exemplo();salvar();
+  D=exemplo();memorizar();salvar();
+}
+
+/* ---------- cópias ---------- */
+let vinda=null; // cópia escolhida, à espera de confirmação
+function juntar(A,B,trazer){
+  const n={novas:0,atualizadas:0,mantidas:0,apagadasAqui:0,apagadasLa:0},mod=x=>x.mod||0;
+  const apagados={...A.apagados};for(const[i,t]of Object.entries(B.apagados||{}))apagados[i]=Math.max(t,apagados[i]||0);
+  const lista=tipo=>{
+    const m=new Map(A[tipo].map(x=>[x.id,x])),conta=tipo==='chamadas';
+    for(const b of B[tipo]){const a=m.get(b.id);
+      if(!a){
+        if(apagados[b.id]>=mod(b)){if(conta)n.apagadasAqui++;if(!trazer)continue;delete apagados[b.id];m.set(b.id,{...b,mod:Date.now()});continue}
+        m.set(b.id,b);if(conta)n.novas++}
+      else if(mod(b)>mod(a)){m.set(b.id,b);if(conta)n.atualizadas++}
+      else if(mod(a)>mod(b)&&conta)n.mantidas++}
+    return[...m.values()].filter(x=>{if(!(apagados[x.id]>=mod(x)))return true;if(conta)n.apagadasLa++;return false})};
+  const chamadas=lista('chamadas'),turmas=lista('turmas').map(t=>({...t,alunos:[...t.alunos]}));
+  // nenhuma chamada fica sem a turma, nem sem o nome de quem foi marcado
+  for(const c of chamadas){
+    const fontes=[A,B].map(d=>d.turmas.find(t=>t.id===c.turma)).filter(Boolean);
+    let t=turmas.find(t=>t.id===c.turma);
+    if(!t&&fontes[0]){t={...fontes[0],alunos:[...fontes[0].alunos],mod:Date.now()};delete apagados[t.id];turmas.push(t)}
+    if(t)for(const i in c.marcas)if(!t.alunos.some(a=>a.id===i)){const a=fontes.flatMap(f=>f.alunos).find(a=>a.id===i);if(a)t.alunos.push({...a,ativo:false})}
+  }
+  return{n,dados:{v:1,turmas,chamadas:chamadas.filter(c=>turmas.some(t=>t.id===c.turma)),apagados}};
+}
+const APPLE=/iPhone|iPad|Macintosh/.test(navigator.userAgent),TOQUE=matchMedia('(pointer:coarse)').matches;
+const rotuloCopia=()=>!solta?'Copiar os dados':APPLE&&TOQUE?'Salvar no iCloud':'Salvar cópia';
+const dicaCopia=()=>APPLE&&TOQUE?'Escolha "Salvar em Arquivos" e uma pasta do iCloud Drive.':APPLE?'Guarde o arquivo em uma pasta do iCloud Drive.':'Guarde o arquivo em um lugar seguro.';
+function ultimaCopia(){try{return+localStorage.getItem(CHAVE_COPIA)||0}catch(e){return 0}}
+function semCopia(){const u=ultimaCopia(),ex=new Set(D.turmas.filter(t=>t.exemplo).map(t=>t.id));return D.chamadas.filter(c=>Object.keys(c.marcas).length&&(c.mod?c.mod>u:!u&&!ex.has(c.turma))).length}
+function textoCopia(){
+  const u=ultimaCopia(),n=semCopia();
+  const q=u?'Última cópia: '+(iso(new Date(u))===hoje()?'hoje':new Date(u).toLocaleDateString('pt-BR'))+' às '+new Date(u).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'. ':'';
+  return q+(n?pl(n,'chamada nova ou alterada ainda sem cópia.','chamadas novas ou alteradas ainda sem cópia.'):u?'Tudo copiado.':'Nenhuma chamada para copiar ainda.');
 }
 
 /* ---------- consultas ---------- */
@@ -183,10 +232,11 @@ inicio(){
   ${grupo('semestral','Superior, semestral')}${grupo('anual','Integrado ao médio, anual')}
   ${D.turmas.length?'':'<section><p>Nenhuma turma ainda. Crie a primeira e cole a lista de nomes.</p></section>'}
   <section class="acoes"><button class="bt" data-a="editar">Nova turma</button>${ex?'<button class="bt perigo" data-a="semExemplo" data-conf="Tocar de novo para apagar">Apagar os exemplos</button>':''}</section>
+  <section><h2>Cópia das chamadas</h2><p class="peq" style="margin-top:6px"><b>${esc(textoCopia())}</b> ${solta?dicaCopia():''}</p>
+  <div class="acoes" style="margin-top:12px"><button class="bt ${semCopia()?'cheio':''}" data-a="copia">${rotuloCopia()}</button><button class="bt" data-a="restaurar">Abrir uma cópia</button></div>
+  <p class="dim peq" style="margin-top:12px">Abrir uma cópia junta os dados dela aos deste aparelho; o mais novo sempre fica.</p></section>
   <section><h2>Neste aparelho</h2><p class="peq" id="pronto" style="margin-top:6px">${esc(pronto)}</p>
-  <div class="acoes" style="margin-top:12px"><button class="bt" id="instalar" data-a="instalar" ${convite?'':'hidden'}>Instalar no celular</button>
-  <button class="bt" data-a="copia">${solta?'Salvar cópia':'Copiar os dados'}</button><button class="bt" data-a="restaurar">Restaurar cópia</button></div>
-  <p class="dim peq" style="margin-top:12px">As chamadas ficam só neste aparelho. Salve uma cópia de vez em quando.</p></section></div>`},
+  <div class="acoes" style="margin-top:12px"><button class="bt" id="instalar" data-a="instalar" ${convite?'':'hidden'}>Instalar no celular</button></div></section></div>`},
 
 chamada(){
   const c=chamada(ui.chamada),t=turma(c.turma),as=alunosDe(c),a=as[c.pos],m=c.marcas[a.id];
@@ -213,12 +263,20 @@ resumo(){
   return`<div class="pag"><div class="topo"><button class="lk" data-a="inicio">Turmas</button><button class="lk" data-a="ajustar">${esc(dataBR(c.data))}, ${pl(c.aulas,'aula','aulas')}</button></div>
   <h1 style="margin-top:10px">${sem?'Falta marcar '+sem:'Chamada salva'}</h1><p class="dim" style="margin-top:6px">${esc(t.nome)}, ${esc(t.curso)}</p>
   <div class="placar"><div class="bf"><b>${f}</b>${f===1?'ausente':'ausentes'}</div><div class="bp"><b>${p}</b>${p===1?'presente':'presentes'}</div></div>
-  <div class="acoes" style="margin-top:18px"><button class="bt cheio" data-a="copiar">Copiar resumo</button></div>
+  <div class="acoes" style="margin-top:18px"><button class="bt cheio" data-a="copia">${rotuloCopia()}</button><button class="bt" data-a="copiar">Copiar resumo</button></div>
+  <p class="dim peq" style="margin-top:8px">${solta?dicaCopia():''}</p>
   <label>Conteúdo da aula<textarea id="cConteudo" placeholder="Opcional">${esc(c.conteudo||'')}</textarea></label>
   <section><h2>Corrigir</h2><ul class="lista" style="margin-top:12px">${as.map(a=>{const m=c.marcas[a.id];
     return`<li class="linha"><div>${esc(a.nome)}${typeof m==='number'?`<br><span class="fa peq">${esc(dizer(c,a.id))}</span>`:''}</div><div class="par">
     <button class="bf" data-a="corrigir" data-i="${esc(a.id)}" data-m="F" aria-pressed="${m==='F'}" aria-label="${esc(a.nome)}: faltou">F</button><button class="bp" data-a="corrigir" data-i="${esc(a.id)}" data-m="P" aria-pressed="${m==='P'}" aria-label="${esc(a.nome)}: presente">P</button></div></li>`}).join('')}</ul></section>
   <section><button class="bt perigo" data-a="excluirChamada" data-conf="Tocar de novo para excluir">Excluir esta chamada</button></section></div>`},
+
+juntar(){
+  const{n}=juntar(D,vinda.dados),k=(q,um,v)=>q?`<li>${pl(q,um,v)}</li>`:'';
+  return`<div class="pag"><h1>Abrir esta cópia?</h1><p class="dim" style="margin-top:8px;overflow-wrap:anywhere">${esc(vinda.nome)}</p>
+  <ul class="lista" style="margin-top:18px">${k(n.novas,'chamada que não está aqui entra','chamadas que não estão aqui entram')}${k(n.atualizadas,'chamada é atualizada pela cópia','chamadas são atualizadas pela cópia')}${k(n.mantidas,'chamada mais nova daqui é mantida','chamadas mais novas daqui são mantidas')}${k(n.apagadasLa,'chamada excluída no outro aparelho sai daqui','chamadas excluídas no outro aparelho saem daqui')}${n.novas+n.atualizadas+n.mantidas+n.apagadasLa?'':'<li>Nenhuma chamada muda.</li>'}</ul>
+  ${n.apagadasAqui?`<label style="display:flex;gap:12px;align-items:center;min-height:48px"><input type="checkbox" id="trazer" style="width:24px;min-height:24px;margin:0;flex:none">Trazer de volta ${pl(n.apagadasAqui,'chamada que você excluiu aqui','chamadas que você excluiu aqui')}</label>`:''}
+  <div class="acoes" style="margin-top:24px"><button class="bt cheio" data-a="confirmarJuncao">Juntar</button><button class="bt" data-a="inicio">Cancelar</button></div></div>`},
 
 turma(){
   const t=turma(ui.turma),cs=daTurma(t.id),as=t.alunos.filter(a=>a.ativo).sort(ordem);
@@ -260,7 +318,7 @@ function desenhar(){
   if(ui.chamada&&!chamada(ui.chamada)&&/chamada|resumo|ajustar/.test(ui.tela))ui={tela:'inicio'};
   if(ui.tela==='chamada'){const c=chamada(ui.chamada);if(c.pos>=alunosDe(c).length)ui.tela='resumo'}
   if(ui.turma&&!turma(ui.turma))ui={tela:'inicio'};
-  if(!telas[ui.tela])ui={tela:'inicio'};
+  if(!telas[ui.tela]||ui.tela==='juntar'&&!vinda)ui={tela:'inicio'};
   $('#app').innerHTML=telas[ui.tela]();salvarUI();
 }
 function ir(tela,mais){ui={tela,...mais};desenhar();scrollTo(0,0)}
@@ -328,10 +386,20 @@ const acoes={
   excluirTurma(){D.chamadas=D.chamadas.filter(c=>c.turma!==ui.turma);D.turmas=D.turmas.filter(t=>t.id!==ui.turma);salvar();ir('inicio')},
   semExemplo(){const ex=new Set(D.turmas.filter(t=>t.exemplo).map(t=>t.id));D.turmas=D.turmas.filter(t=>!ex.has(t.id));D.chamadas=D.chamadas.filter(c=>!ex.has(c.turma));salvar();ir('inicio')},
   async copia(b){
-    const s=JSON.stringify(D);if(!solta)return copiar(s,b);
-    const f=new File([s],'copia-chamada-'+hoje()+'.txt',{type:'text/plain'});
-    if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
-    const u=URL.createObjectURL(f),l=document.createElement('a');l.href=u;l.download=f.name;l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)},
+    const quando=Date.now(),s=JSON.stringify(D);if(!solta)return copiar(s,b);
+    const q=new Date(quando),nome='chamada-'+iso(q)+'-'+String(q.getHours()).padStart(2,'0')+'h'+String(q.getMinutes()).padStart(2,'0')+'.txt';
+    const f=new File([s],nome,{type:'text/plain'});
+    if(TOQUE&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')alerta('Não consegui abrir o compartilhamento. Tente de novo.');return}}
+    else if(window.showSaveFilePicker){
+      try{const h=await showSaveFilePicker({suggestedName:nome,types:[{accept:{'text/plain':['.txt']}}]}),w=await h.createWritable();await w.write(s);await w.close()}
+      catch(e){if(e.name!=='AbortError')alerta('Não consegui salvar a cópia. Tente de novo.');return}}
+    else{const u=URL.createObjectURL(f),l=document.createElement('a');l.href=u;l.download=nome;l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+    alerta('');try{localStorage.setItem(CHAVE_COPIA,quando)}catch(e){}
+    const y=scrollY;desenhar();scrollTo(0,y);falar('Cópia feita')},
+  confirmarJuncao(){
+    const r=juntar(D,vinda.dados,$('#trazer')?.checked);
+    if(travado){try{localStorage.setItem(CHAVE+':ilegivel',localStorage.getItem(CHAVE))}catch(e){}travado=false}
+    D=r.dados;memorizar();vinda=null;salvar();ir('inicio');falar('Cópia aberta')},
   restaurar(){$('#arquivo').click()},
   async instalar(){if(!convite)return;convite.prompt();await convite.userChoice;convite=null;desenhar()}
 };
@@ -349,10 +417,7 @@ $('#arquivo').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   let d;try{d=JSON.parse(await f.text())}catch(x){}
   if(!valido(d)){alerta('Esse arquivo não é uma cópia desta chamada. Nada foi alterado.');return}
-  // junta: o que está na cópia entra; o que só existe no aparelho permanece
-  const junta=(aqui,la)=>[...aqui.filter(x=>!la.some(y=>y.id===x.id)),...la];
-  if(travado){travado=false;D=d}else{D.turmas=junta(D.turmas,d.turmas);D.chamadas=junta(D.chamadas,d.chamadas)}
-  D.chamadas=D.chamadas.filter(c=>turma(c.turma));salvar();ir('inicio');falar('Cópia restaurada');
+  alerta('');vinda={nome:f.name,dados:d};ir('juntar');
 });
 addEventListener('storage',e=>{if(e.key===CHAVE&&e.newValue){carregar();if(ui.tela!=='editar')desenhar()}});
 
